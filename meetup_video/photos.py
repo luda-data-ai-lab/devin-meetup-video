@@ -1,5 +1,6 @@
 """Rebuild a photo project's timeline from local originals."""
 import json
+import logging
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
@@ -12,19 +13,17 @@ PHOTO_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 
 
 def capture_time(path):
-    try:
-        with Image.open(path) as image:
-            exif = image.getexif()
-            shot = exif.get_ifd(ExifTags.IFD.Exif)
-            for tag in (ExifTags.Base.DateTimeOriginal, ExifTags.Base.DateTimeDigitized):
-                for value in (shot.get(tag), exif.get(tag)):
-                    if isinstance(value, str):
-                        try:
-                            return datetime.strptime(value.strip(" \0"), "%Y:%m:%d %H:%M:%S")
-                        except ValueError:
-                            continue
-    except OSError as ex:
-        raise config.ConfigError(f"cannot read photo {path}: {ex}") from ex
+    with Image.open(path) as image:
+        image.load()
+        exif = image.getexif()
+        shot = exif.get_ifd(ExifTags.IFD.Exif)
+        for tag in (ExifTags.Base.DateTimeOriginal, ExifTags.Base.DateTimeDigitized):
+            for value in (shot.get(tag), exif.get(tag)):
+                if isinstance(value, str):
+                    try:
+                        return datetime.strptime(value.strip(" \0"), "%Y:%m:%d %H:%M:%S")
+                    except ValueError:
+                        continue
     return None
 
 
@@ -32,10 +31,14 @@ def rebuild(directory, project, *, root=config.ROOT):
     entries = []
     for path in directory.iterdir():
         if path.suffix.lower() in PHOTO_EXT and path.is_file():
-            timestamp = capture_time(path)
+            try:
+                timestamp = capture_time(path)
+            except (OSError, Image.DecompressionBombError) as ex:
+                logging.getLogger(__name__).warning("Skipping unreadable photo %s: %s", path, ex)
+                continue
             entries.append((timestamp is None, timestamp or datetime.max, path.name.casefold(), path.name, path))
     if not entries:
-        raise config.ConfigError(f"no JPG, PNG or WebP photos in {directory}")
+        raise config.ConfigError(f"no JPG, PNG or WebP photos could be imported from {directory}")
 
     data = json.loads(project.read_text(encoding="utf-8"))
     parsed = config.parse(data, base_dir=root)

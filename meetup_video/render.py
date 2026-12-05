@@ -3,6 +3,7 @@ import math
 import os
 import shutil
 import subprocess
+import tempfile
 import urllib.request
 from functools import lru_cache
 from pathlib import Path
@@ -497,18 +498,20 @@ class Renderer:
         audio = self.clip_audio_args() if any(s.type == "clip" for s in self.cfg.scenes) else self.music_args()
         cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{self.W}x{self.H}",
                "-r", str(self.cfg.fps), "-i", "-", *audio, "-c:v", "libx264", "-pix_fmt", "yuv420p",
-               "-crf", "20", "-movflags", "+faststart", str(out)]
-        ff = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+               "-crf", "20", "-movflags", "+faststart"]
+        with tempfile.NamedTemporaryFile(dir=out.parent, prefix=f".{out.stem}-", suffix=out.suffix, delete=False) as tmp:
+            pending = Path(tmp.name)
         try:
-            for f in range(n):
-                ff.stdin.write(self.frame_at(f / self.cfg.fps).tobytes())
-                if progress and f % self.cfg.fps == 0:
-                    progress(f, n)
+            with subprocess.Popen([*cmd, str(pending)], stdin=subprocess.PIPE) as ff:
+                for f in range(n):
+                    ff.stdin.write(self.frame_at(f / self.cfg.fps).tobytes())
+                    if progress and f % self.cfg.fps == 0:
+                        progress(f, n)
+            if ff.returncode:
+                raise RuntimeError(f"ffmpeg failed ({ff.returncode})")
+            pending.replace(out)
         finally:
-            ff.stdin.close()
-            ff.wait()
+            pending.unlink(missing_ok=True)
             for v in self._videos.values():
                 v.close()
-        if ff.returncode:
-            raise RuntimeError(f"ffmpeg failed ({ff.returncode})")
         return out

@@ -10,6 +10,16 @@ from meetup_video.photos import rebuild
 from meetup_video.render import Renderer
 
 
+def truncate_jpeg(path):
+    Image.new("RGB", (256, 256), "red").save(path)
+    data = path.read_bytes()
+    path.write_bytes(data[:len(data) * 2 // 3])
+    with Image.open(path) as header:
+        assert header.size == (256, 256)
+        with pytest.raises(OSError, match="truncated"):
+            header.load()
+
+
 def test_import_sorts_by_capture_time_then_filename_and_keeps_edits(tmp_path):
     folder = tmp_path / "assets" / "photos"
     folder.mkdir(parents=True)
@@ -59,6 +69,50 @@ def test_photos_command_does_not_replace_project_when_folder_is_empty(tmp_path, 
     assert exc.value.code == 2
     assert "no JPG, PNG or WebP photos" in capsys.readouterr().err
     assert project.read_bytes() == original
+
+
+def test_import_skips_and_reports_truncated_photo(tmp_path, caplog):
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    project = tmp_path / "project.json"
+    shutil.copyfile(config.DEFAULT_CONFIG.with_name("meetup-photos.json"), project)
+    good = folder / "good.png"
+    Image.new("RGB", (160, 90), "blue").save(good)
+    broken = folder / "truncated.jpg"
+    truncate_jpeg(broken)
+
+    assert rebuild(folder, project, root=tmp_path) == 1
+    assert f"Skipping unreadable photo {broken}:" in caplog.text
+    scenes = json.loads(project.read_text(encoding="utf-8"))["scenes"]
+    assert [s["image"] for s in scenes if s["type"] == "photo"] == ["photos/good.png"]
+
+    unchanged = project.read_bytes()
+    good.unlink()
+    with pytest.raises(config.ConfigError, match="no JPG, PNG or WebP photos could be imported"):
+        rebuild(folder, project, root=tmp_path)
+    assert project.read_bytes() == unchanged
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
+def test_failed_photo_rerender_leaves_the_previous_video_intact(tmp_path):
+    image = tmp_path / "source.jpg"
+    Image.new("RGB", (160, 90), "blue").save(image)
+    scenes = [{"type": "photo", "id": "valid", "image": image.name, "duration": 1}]
+    data = {"video": {"width": 160, "height": 90, "fps": 5}, "scenes": scenes}
+    out = tmp_path / "slideshow.mp4"
+    Renderer(config.parse(data, base_dir=tmp_path)).render(out)
+    original = out.read_bytes()
+    assert b"ftyp" in original[:16]
+    broken = tmp_path / "bad.jpg"
+    truncate_jpeg(broken)
+    scenes.append({"type": "photo", "id": "broken", "image": broken.name, "duration": 1})
+
+    progress = []
+    with pytest.raises(OSError, match="truncated"):
+        Renderer(config.parse(data, base_dir=tmp_path)).render(out, progress=lambda f, n: progress.append(f))
+    assert progress == [0]
+    assert out.read_bytes() == original
+    assert {p.name for p in tmp_path.iterdir()} == {"source.jpg", "bad.jpg", "slideshow.mp4"}
 
 
 def test_photo_orientation_and_fit_keep_the_top_and_bottom(tmp_path):
