@@ -386,7 +386,7 @@ class Renderer:
     def last_frame(self, i):
         if i not in self._last:
             s = self.cfg.scenes[i]
-            self._last[i] = self.scene_frame(i, s.duration)
+            self._last = {i: self.scene_frame(i, s.duration)}
         return self._last[i]
 
     def scene_frame(self, i, t):

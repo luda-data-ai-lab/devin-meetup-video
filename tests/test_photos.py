@@ -139,3 +139,24 @@ def test_photo_orientation_and_fit_keep_the_top_and_bottom(tmp_path):
     assert cropped.getpixel((80, 5))[1] > 150
     with pytest.raises(config.ConfigError, match="contain must be true or false"):
         config.parse({"scenes": [{**scene, "contain": "no"}]})
+
+
+def test_photo_transitions_keep_only_the_latest_previous_frame(tmp_path):
+    colors = [(i * 25, 0, 255 - i * 25) for i in range(10)]
+    scenes = []
+    for i, color in enumerate(colors):
+        image = tmp_path / f"photo-{i}.png"
+        Image.new("RGB", (32, 18), color).save(image)
+        scenes.append({"type": "photo", "id": image.stem, "image": image.name, "duration": 1})
+    cfg = config.parse({"video": {"width": 32, "height": 18, "transition_sec": 0.25}, "scenes": scenes},
+                       base_dir=tmp_path)
+    renderer = Renderer(cfg)
+
+    for i in range(1, len(scenes)):
+        assert renderer.frame_at(i).getpixel((16, 9)) == colors[i - 1]
+        assert list(renderer._last) == [i - 1]
+        assert renderer.frame_at(i + 0.125).getpixel((16, 9)) == tuple(
+            (left + right) // 2 for left, right in zip(colors[i - 1], colors[i]))
+        assert renderer.frame_at(i + 0.25).getpixel((16, 9)) == colors[i]
+    assert renderer.frame_at(2).getpixel((16, 9)) == colors[1]
+    assert list(renderer._last) == [1]
