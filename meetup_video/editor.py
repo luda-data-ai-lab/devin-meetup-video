@@ -9,10 +9,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import config
+from .photos import PHOTO_EXT
 from .render import Renderer
 
 STATIC = Path(__file__).resolve().parent / "static"
-IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp"}
 MUSIC_EXT = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav"}
 NAME = re.compile(r"[\w\-]{1,40}")
 
@@ -158,6 +158,13 @@ def make_handler(cfg_path, job):
             m = re.fullmatch(r"/manual/(ko|en)", path)
             if m:
                 return self.file(config.ROOT / "docs" / f"manual_{m[1]}.md", "text/plain; charset=utf-8")
+            m = re.fullmatch(r"/files/assets/photos/([^/\\]+)", path)
+            if m:
+                folder = (config.ROOT / "assets" / "photos").resolve()
+                p = folder / m[1]
+                ext = p.suffix.lower()
+                if ext in PHOTO_EXT and p.resolve().parent == folder:
+                    return self.file(p, "image/" + {".jpg": "jpeg"}.get(ext, ext[1:]))
             m = re.fullmatch(r"/files/((?:assets/scenes|assets/music|out)/[\w.\-]+)", path)
             if m:
                 p = config.ROOT / m[1]
@@ -200,6 +207,7 @@ def make_handler(cfg_path, job):
                     return self.send(404, {"error": "저장 후 렌더하세요 / save first"})
                 try:
                     cfg = config.load(src)
+                    missing_photos = cfg.missing_photos()
                     missing_clips = list(dict.fromkeys(
                         scene.video for scene in cfg.scenes
                         if (scene.type == "clip" or (scene.type == "video" and not scene.video_url))
@@ -207,6 +215,11 @@ def make_handler(cfg_path, job):
                     ))
                 except (OSError, ValueError, TypeError, KeyError) as e:
                     return self.send(400, {"error": str(e)})
+                if missing_photos:
+                    return self.send(400, {
+                        "error": "원본 사진 파일이 없습니다 / Missing source photos",
+                        "missing_photos": missing_photos,
+                    })
                 if missing_clips:
                     return self.send(400, {
                         "error": "원본 영상 파일이 없습니다 / Missing source clips",
@@ -228,7 +241,7 @@ def make_handler(cfg_path, job):
                 return self.send(200, {"ok": True, "file": f"assets/music/{dest.name}"})
             m = re.fullmatch(r"/api/upload/([\w\-]+)(\.\w+)", path)
             if m:
-                if m[2].lower() not in IMAGE_EXT:
+                if m[2].lower() not in PHOTO_EXT:
                     return self.send(400, {"error": "png/jpg/webp only"})
                 dest = config.ROOT / "assets" / "scenes" / f"{m[1]}{m[2].lower()}"
                 dest.write_bytes(self.body())

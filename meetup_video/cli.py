@@ -31,7 +31,19 @@ def main(argv=None):
     e = sub.add_parser("edit", help="open the browser editor")
     e.add_argument("--config", default=str(config.DEFAULT_CONFIG))
     e.add_argument("--port", type=int, default=8765)
+    p = sub.add_parser("photos", help="rebuild the photo slideshow from a directory")
+    p.add_argument("--dir", type=Path, default=config.ROOT / "assets" / "photos")
+    p.add_argument("--config", type=Path, default=config.DEFAULT_CONFIG.with_name("meetup-photos.json"))
     a = ap.parse_args(argv)
+
+    if a.cmd == "photos":
+        from .photos import rebuild
+        try:
+            count = rebuild(a.dir, a.config)
+        except (OSError, ValueError, TypeError) as ex:
+            p.error(str(ex))
+        print(f"Updated {a.config} with {count} photos")
+        return
 
     load_env(config.ROOT / ".env")
     if a.cmd == "edit":

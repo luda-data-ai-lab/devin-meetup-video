@@ -7,7 +7,7 @@ import urllib.request
 from functools import lru_cache
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from . import fonts, globe
 from .providers import get_provider
@@ -18,7 +18,8 @@ TYPE_CPS = 22
 def is_hangul(c):
     o = ord(c)
     return 0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F or 0xAC00 <= o <= 0xD7AF
-BRAND = {"cognition": "assets/brand/logo_cognition_white.png", "devin": "assets/brand/logo_devin_white.png"}
+BRAND = {"cognition": "assets/brand/logo_cognition_white.png", "devin": "assets/brand/logo_devin_white.png",
+         "otter": "assets/brand/devin_otter.png"}
 
 
 SPRITE_FILES = {"devin": "assets/characters/devin.png", "bots": "assets/characters/bots.png"}
@@ -136,6 +137,7 @@ class Renderer:
         self.cache_dir = Path(cache_dir or cfg.path("out/cache"))
         self.provider = get_provider(cfg.image_provider)
         self._bases = {}
+        self._photo = None
         self._logos = {}
         self._last = {}
         self._videos = {}
@@ -153,10 +155,26 @@ class Renderer:
         if not p or not p.exists():
             p = self.provider.generate(scene, (self.W, self.H), self.cache_dir / f"{scene.id}.png")
         img = Image.open(p).convert("RGB")
+        self._bases[scene.id] = self.cover_base(img, scene)
+        return self._bases[scene.id]
+
+    def cover_base(self, img, scene):
         s = max(self.W / img.width, self.H / img.height) * max(scene.zoom)
-        img = img.resize((int(img.width * s) + 1, int(img.height * s) + 1), Image.LANCZOS)
-        self._bases[scene.id] = img
-        return img
+        return img.resize((int(img.width * s) + 1, int(img.height * s) + 1), Image.LANCZOS)
+
+    def photo_layers(self, scene):
+        if self._photo is None or self._photo[0] != scene.id:
+            path = self.cfg.path(scene.image)
+            with Image.open(path) as original:
+                img = ImageOps.exif_transpose(original).convert("RGB")
+            if scene.contain and img.width * self.H != img.height * self.W:
+                size = (self.W, self.H)
+                back = ImageOps.fit(img, size).filter(ImageFilter.GaussianBlur(max(1, self.u(40))))
+                front = ImageOps.contain(img, size, Image.LANCZOS)
+            else:
+                back, front = None, self.cover_base(img, scene)
+            self._photo = scene.id, back, front
+        return self._photo[1:]
 
     def video_frame(self, scene, t):
         if scene.id not in self._videos:
@@ -232,10 +250,21 @@ class Renderer:
     def camera(self, scene, t):
         if scene.type == "video":
             return self.video_frame(scene, t * scene.duration)
-        base = self.base(scene)
         z0, z1 = scene.zoom
         z = z0 + (z1 - z0) * t
         zmax = max(scene.zoom)
+        if scene.type == "photo":
+            back, base = self.photo_layers(scene)
+            if back is not None:
+                ratio = z / zmax
+                w, h = max(1, round(base.width * ratio)), max(1, round(base.height * ratio))
+                margin = (self.W - w) / 2
+                x = margin + max(-margin, min(margin, scene.pan * (t - 0.5) * self.W * 0.05))
+                frame = back.copy()
+                frame.paste(base.resize((w, h), Image.BILINEAR), (round(x), (self.H - h) // 2))
+                return frame.convert("RGBA")
+        else:
+            base = self.base(scene)
         w, h = min(self.W * zmax / z, base.width), min(self.H * zmax / z, base.height)
         cx = base.width / 2 + scene.pan * (t - 0.5) * base.width * 0.05
         cx = min(max(cx, w / 2), base.width - w / 2)
@@ -312,7 +341,7 @@ class Renderer:
         d.text(((self.W - we) / 2, u(152)), scene.caption_en, font=fe, fill=self.cfg.accent + (int(255 * a),))
         return Image.alpha_composite(frame, ov)
 
-    def ending(self, frame, t):
+    def ending(self, frame, t, title=False):
         e, u, W = self.cfg.ending, self.u, self.W
         a = min(1.0, t / 0.6)
         ov = Image.new("RGBA", frame.size, (0, 0, 0, 0))
@@ -336,8 +365,13 @@ class Renderer:
             x += lg.width
         d.text((left, u(400)), e.get("title", ""), font=fonts.kr(u(110)), fill=(255, 255, 255, int(255 * a)))
         d.text((left, u(560)), e.get("date", ""), font=fonts.kr(u(60)), fill=self.cfg.accent + (int(255 * a),))
-        d.text((left, u(680)), e.get("welcome", ""), font=fonts.kr(u(52)), fill=(235, 240, 245, int(255 * a)))
-        if e.get("show_qr") and e.get("qr_url"):
+        if title:
+            otter = self.logo("otter", u(560)).copy()
+            otter.putalpha(otter.getchannel("A").point(lambda v: int(v * a)))
+            ov.alpha_composite(otter, (W - u(105) - otter.width, u(330)))
+        else:
+            d.text((left, u(680)), e.get("welcome", ""), font=fonts.kr(u(52)), fill=(235, 240, 245, int(255 * a)))
+        if not title and e.get("show_qr") and e.get("qr_url"):
             import qrcode
             q = qrcode.make(e["qr_url"], border=2).get_image().convert("RGBA").resize((u(360), u(360)), Image.NEAREST)
             q.putalpha(int(255 * a))
@@ -360,14 +394,14 @@ class Renderer:
             return globe.frame(scene, t, self.W, self.H)
         if scene.type == "clip":
             return self.clip_frame(scene, t)
-        if scene.type == "ending":
+        if scene.type in ("title", "ending"):
             if scene.image:
                 bg = self.camera(scene, 0.5)
-            elif i > 0:
+            elif scene.type == "ending" and i > 0:
                 bg = self.last_frame(i - 1)
             else:
                 bg = Image.new("RGBA", (self.W, self.H), (8, 10, 20, 255))
-            return self.ending(bg, t)
+            return self.ending(bg, t, title=scene.type == "title")
         fr = self.camera(scene, t / scene.duration)
         fr = self.characters(fr, scene, t)
         fr = self.captions(fr, scene, t)
@@ -386,7 +420,7 @@ class Renderer:
         i, t = self.locate(gt)
         fr = self.scene_frame(i, t)
         tr = self.cfg.transition_sec
-        if (i > 0 and t < tr and self.cfg.scenes[i].type not in ("ending", "clip")
+        if (i > 0 and t < tr and self.cfg.scenes[i].type not in ("title", "ending", "clip")
                 and self.cfg.scenes[i - 1].type != "clip"):
             fr = Image.blend(self.last_frame(i - 1), fr, t / tr)
         return fr.convert("RGB")
@@ -453,6 +487,8 @@ class Renderer:
                 "-map", "0:v", "-map", result, "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k"]
 
     def render(self, out, progress=None):
+        if missing := self.cfg.missing_photos():
+            raise RuntimeError("Missing source photos: " + ", ".join(missing))
         if not shutil.which("ffmpeg"):
             raise RuntimeError("ffmpeg not found on PATH")
         out = Path(out)

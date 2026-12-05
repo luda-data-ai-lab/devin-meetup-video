@@ -83,3 +83,25 @@ Nader의 환영 인사만 따로 렌더하려면 같은 원본 MP4를 사용하�
 `content/ambassadors.json`을 직접 고칠 때는 `scenes` 배열의 순서가 재생 순서입니다. `clip` 장면에는 로컬 영상 경로 `video`, 필요시 원본 시작 시간 `video_start`(초), 재생 길이 `duration`을 설정합니다. `subtitles`에는 `{"start": 1.36, "end": 2.5, "text": "안녕하세요"}` 형식으로 자막을 넣습니다. 원본에 한국어 자막이 들어 있으면 `subtitles_baked_in: true`로 설정하고 별도 자막은 넣지 않습니다.
 
 새 `Region / Country / City` TSV로 갱신하려면 `python -m meetup_video.roster path/to/roster.tsv --existing-project content/ambassadors.json`을 실행하세요(갱신할 프로젝트 경로를 지정합니다). 결과의 `globe.regions`만 기존 인트로 장면에 붙여 넣습니다. 인원은 새 TSV에서 집계하고, 일치하는 도시의 표시 이름과 좌표는 저장된 값을 유지합니다. 저장된 도시가 없으면 내장 좌표 목록을 사용합니다. 좌표를 찾을 수 없는 항목은 국가별 인원에 포함되지만 핀은 표시하지 않습니다. JSON에서 도시 이름을 직접 바꿀 때는 갱신 시 같은 도시로 인식할 수 있도록 명단의 원래 이름을 `roster_city`에 남겨 두세요.
+
+## 8. 서울 밋업 사진 슬라이드쇼
+
+PowerShell에서 사진 폴더를 만들고 원본 JPG, PNG, WebP 파일을 하위 폴더 없이 넣습니다. 원본 사진은 Git에 포함되지 않습니다.
+
+```powershell
+Set-Location 'D:\01_luda\project\luda-data-ai-lab\devin-meetup-video'
+New-Item -ItemType Directory -Force 'assets\photos' | Out-Null
+# 아래 명령을 실행하기 전에 assets\photos에 사진을 복사하세요.
+python -m meetup_video photos --dir 'assets/photos' --config 'content/meetup-photos.json'
+python -m meetup_video edit --port 8765
+```
+
+<http://127.0.0.1:8765/>에서 **meetup-photos**를 선택합니다. 썸네일로 사진을 확인하고, 자막과 재생 시간을 수정하거나 위·아래 버튼으로 순서를 바꿀 수 있습니다. 저장한 뒤 **미리보기** 또는 **최종 렌더**를 누릅니다. 원본이 누락되면 편집 화면에 렌더 전에 경로가 표시됩니다.
+
+가져올 때 EXIF 촬영 시간이 있는 사진부터 시간순으로 정렬하고, 촬영 시간이 없는 사진은 그 뒤에 파일 이름순으로 배치합니다. 폴더에 사진을 추가하거나 삭제한 뒤 다시 가져오면 이 기준으로 재정렬하되, 경로가 같은 사진의 편집 내용은 유지합니다. 세로 사진이나 16:9가 아닌 사진은 기본적으로 흐린 배경 위에 원본 전체가 표시됩니다. 가운데를 잘라 화면을 채우려면 **원본 전체 표시**를 끕니다.
+
+영상은 Devin 수달, 공식 로고, 행사 날짜로 시작하고 QR 없는 감사 화면으로 끝납니다. 배경음악은 포함된 **A Game**이며, 최종 해상도는 1920×1080입니다. 편집 화면 없이 렌더하려면 다음 명령을 실행합니다.
+
+```powershell
+python -m meetup_video render --config 'content/meetup-photos.json' --out 'out/devin-meetup-seoul-meetup-photos.mp4'
+```
