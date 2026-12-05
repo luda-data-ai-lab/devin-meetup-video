@@ -321,7 +321,13 @@ function draw() {
     if (s.type !== "ending" && s.type !== "title") {
       g.append(field(s, "caption_ko", "자막(한) Caption KO"), field(s, "caption_en", "자막(영) Caption EN"));
       const z = {z0: s.zoom?.[0] ?? 1, z1: s.zoom?.[1] ?? 1.1};
-      const zf = (k, l) => { const f = field(z, k, l, "number"); f.querySelector("input").addEventListener("input", () => s.zoom = [Number(z.z0), Number(z.z1)]); return f; };
+      const zf = (k, l) => {
+        const f = field(z, k, l, "number");
+        const input = f.querySelector("input");
+        input.step = "any";
+        input.addEventListener("input", () => s.zoom = [Number(z.z0), Number(z.z1)]);
+        return f;
+      };
       g.append(zf("z0", "확대 시작 Zoom start"), zf("z1", "확대 끝 Zoom end"), field(s, "pan", "좌우 이동 Pan (-1~1)", "number"));
       if (photo) {
         s.contain ??= true;
