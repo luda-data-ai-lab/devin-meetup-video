@@ -28,21 +28,24 @@ def capture_time(path):
 
 
 def rebuild(directory, project, *, root=config.ROOT):
+    data = json.loads(project.read_text(encoding="utf-8"))
+    parsed = config.parse(data, base_dir=root)
+    existing = {parsed.path(s["image"]).resolve(): s for s in data["scenes"] if s.get("type") == "photo"}
     entries = []
     for path in directory.iterdir():
         if path.suffix.lower() in PHOTO_EXT and path.is_file():
             try:
                 timestamp = capture_time(path)
             except (OSError, Image.DecompressionBombError) as ex:
-                logging.getLogger(__name__).warning("Skipping unreadable photo %s: %s", path, ex)
-                continue
+                if path.resolve() not in existing:
+                    logging.getLogger(__name__).warning("Skipping unreadable photo %s: %s", path, ex)
+                    continue
+                logging.getLogger(__name__).warning("Keeping previously imported unreadable photo %s: %s", path, ex)
+                timestamp = None
             entries.append((timestamp is None, timestamp or datetime.max, path.name.casefold(), path.name, path))
     if not entries:
         raise config.ConfigError(f"no JPG, PNG or WebP photos could be imported from {directory}")
 
-    data = json.loads(project.read_text(encoding="utf-8"))
-    parsed = config.parse(data, base_dir=root)
-    existing = {parsed.path(s["image"]).resolve(): s for s in data["scenes"] if s.get("type") == "photo"}
     timeline = [s for s in data["scenes"] if s.get("type") != "photo"]
     insert_at = next((i for i, s in enumerate(timeline) if s.get("type") == "ending"), len(timeline))
     photos = []

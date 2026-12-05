@@ -93,6 +93,31 @@ def test_import_skips_and_reports_truncated_photo(tmp_path, caplog):
     assert project.read_bytes() == unchanged
 
 
+def test_reimport_keeps_edits_when_an_existing_photo_becomes_unreadable(tmp_path, caplog):
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    project = tmp_path / "project.json"
+    shutil.copyfile(config.DEFAULT_CONFIG.with_name("meetup-photos.json"), project)
+    original = folder / "existing.jpg"
+    Image.new("RGB", (160, 90), "blue").save(original)
+    original_bytes = original.read_bytes()
+    assert rebuild(folder, project, root=tmp_path) == 1
+    data = json.loads(project.read_text(encoding="utf-8"))
+    edited = data["scenes"][1]
+    edited.update(caption_ko="서울", caption_en="Seoul", duration=5)
+    project.write_text(json.dumps(data), encoding="utf-8")
+
+    truncate_jpeg(original)
+    Image.new("RGB", (160, 90), "green").save(folder / "new.jpg")
+    assert rebuild(folder, project, root=tmp_path) == 2
+    assert f"Keeping previously imported unreadable photo {original}:" in caplog.text
+    assert json.loads(project.read_text(encoding="utf-8"))["scenes"][1] == edited
+
+    original.write_bytes(original_bytes)
+    assert rebuild(folder, project, root=tmp_path) == 2
+    assert json.loads(project.read_text(encoding="utf-8"))["scenes"][1] == edited
+
+
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
 def test_failed_photo_rerender_leaves_the_previous_video_intact(tmp_path):
     image = tmp_path / "source.jpg"
