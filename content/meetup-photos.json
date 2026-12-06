@@ -1,0 +1,26 @@
+{
+  "video": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "accent": "#2DD4BF",
+    "transition_sec": 0.5
+  },
+  "music": {
+    "file": "assets/music/a_game.mp3",
+    "volume": 0.8,
+    "fade_in": 0.5,
+    "fade_out": 4,
+    "start": 0
+  },
+  "ending": {
+    "title": "Devin Meetup Seoul",
+    "date": "2026-12-01",
+    "welcome": "함께해 주셔서 감사합니다!",
+    "show_qr": false
+  },
+  "scenes": [
+    {"id": "title", "type": "title", "duration": 3},
+    {"id": "thanks", "type": "ending", "duration": 4}
+  ]
+}

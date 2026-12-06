@@ -27,6 +27,7 @@ class Scene:
     terminal: list = field(default_factory=list)
     zoom: tuple = (1.0, 1.1)
     pan: float = 0.0
+    contain: bool = True
     video: str = ""
     video_url: str = ""
     video_start: float = 0.0
@@ -62,6 +63,10 @@ class Config:
     def path(self, rel):
         p = Path(rel)
         return p if p.is_absolute() else self.base_dir / p
+
+    def missing_photos(self):
+        return list(dict.fromkeys(s.image for s in self.scenes
+                                 if s.type == "photo" and not self.path(s.image).is_file()))
 
 
 def hex_color(value):
@@ -176,8 +181,13 @@ def parse(data, base_dir=ROOT):
         seen.add(raw["id"])
         if float(raw.get("duration", 0)) <= 0:
             raise ConfigError(f"scene {raw['id']}: duration must be > 0")
-        if raw.get("type", "image") not in ("image", "video", "ending", "globe", "clip"):
-            raise ConfigError(f"scene {raw['id']}: type must be image, video, ending, globe or clip")
+        if raw.get("type", "image") not in ("image", "video", "ending", "globe", "clip", "photo", "title"):
+            raise ConfigError(f"scene {raw['id']}: type must be image, video, ending, globe, clip, photo or title")
+        if raw.get("type") == "photo":
+            if not isinstance(raw.get("image"), str) or not raw["image"].strip():
+                raise ConfigError(f"scene {raw['id']}: photo scenes need an image path")
+            if not isinstance(raw.get("contain", True), bool):
+                raise ConfigError(f"scene {raw['id']}: contain must be true or false")
         if raw.get("type") == "video" and not raw.get("video"):
             raise ConfigError(f"scene {raw['id']}: video scenes need a video path")
         for c in raw.get("characters", []):

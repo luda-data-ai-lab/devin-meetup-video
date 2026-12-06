@@ -273,6 +273,39 @@ def test_render_preflight_lists_missing_clips_for_selected_project(server, monke
                       preview)]
 
 
+def test_photo_project_thumbnails_save_order_and_preflight(server, monkeypatch):
+    base, default, root = server
+    parse = config.parse
+    monkeypatch.setattr(config, "parse", lambda data: parse(data, base_dir=root))
+    project = default.with_name("meetup-photos.json")
+    shutil.copy(config.DEFAULT_CONFIG.with_name(project.name), project)
+    name = "?name=meetup-photos"
+    assert any(p["name"] == "meetup-photos" for p in json.loads(req(base + "/api/projects")[1])["projects"])
+    data = json.loads(req(base + "/api/config" + name)[1])
+    first = "assets/photos/서울 #1.JPG"
+    second = "assets/photos/portrait.png"
+    data["scenes"][1:1] = [
+        {"id": "second", "type": "photo", "duration": 3, "image": second},
+        {"id": "first", "type": "photo", "duration": 4, "image": first, "caption_ko": "서울"},
+    ]
+    assert req(base + "/api/config" + name, "PUT", json.dumps(data).encode())[0] == 200
+    assert json.loads(req(base + "/api/config" + name)[1]) == data
+
+    calls = []
+    monkeypatch.setattr(editor.RenderJob, "start", lambda _, *args: calls.append(args) or True)
+    url = base + "/api/render" + name
+    code, body = req(url, "POST", b"")
+    assert code == 400
+    assert json.loads(body)["missing_photos"] == [second, first]
+    assert not calls
+    (root / "assets" / "photos").mkdir()
+    (root / first).write_bytes(b"thumbnail")
+    (root / second).touch()
+    assert req(base + "/files/" + urllib.parse.quote(first)) == (200, b"thumbnail")
+    assert req(url, "POST", b"")[0] == 202
+    assert calls == [(project, "out/devin-meetup-seoul-meetup-photos.mp4", False)]
+
+
 def test_render_uses_project_name(tmp_path):
     cfg = tmp_path / "scenes.json"
     shutil.copy(config.DEFAULT_CONFIG, cfg)

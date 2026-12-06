@@ -83,3 +83,25 @@ To render just Nader's welcome, open **nader-welcome** with the same source MP4.
 For direct editing, `content/ambassadors.json` uses the order of the `scenes` array. A `clip` scene has a local `video` path, optional `video_start` in source seconds, and `duration`. Its `subtitles` are `{"start": 1.36, "end": 2.5, "text": "안녕하세요"}` objects; set `subtitles_baked_in: true` and omit cues for footage that already has Korean text.
 
 To refresh from a new `Region / Country / City` TSV, run `python -m meetup_video.roster path/to/roster.tsv --existing-project content/ambassadors.json` (use the project you're updating), then replace only `globe.regions` in its intro scene. Counts come from the new TSV. For matching cities, the converter keeps the saved display name and coordinates; otherwise it uses the bundled lookup. Unknown locations still count toward their country but get no pin. If you rename a city directly in JSON, keep its original roster name in `roster_city` so that it can still be matched.
+
+## 8. Seoul meetup photo slideshow
+
+Create the local photo folder in PowerShell, then copy the original JPG, PNG, or WebP files into it (no subfolders). These photos are not included in Git.
+
+```powershell
+Set-Location 'D:\01_luda\project\luda-data-ai-lab\devin-meetup-video'
+New-Item -ItemType Directory -Force 'assets\photos' | Out-Null
+# Copy the photos into assets\photos before running the next command.
+python -m meetup_video photos --dir 'assets/photos' --config 'content/meetup-photos.json'
+python -m meetup_video edit --port 8765
+```
+
+Open <http://127.0.0.1:8765/> and select **meetup-photos**. Use the thumbnails to check the photos, edit captions and duration, or move photos up and down. Save, then choose **Preview** or **Final**. The editor lists any missing originals before rendering.
+
+Import sorts photos by EXIF capture time, then lists undated photos by filename. Import again to pick up folder changes: it resets the order to this sort, but keeps edits to photos at unchanged paths. Portrait and other non-16:9 photos show the whole photo against a blurred fill by default. Turn off **Fit whole photo** on a card to use a center crop instead.
+
+The video opens with the Devin mascot, official logos, and event date, and closes with a thank-you card without a QR code. It uses the bundled **A Game** track and renders at 1920×1080. To render without the editor:
+
+```powershell
+python -m meetup_video render --config 'content/meetup-photos.json' --out 'out/devin-meetup-seoul-meetup-photos.mp4'
+```

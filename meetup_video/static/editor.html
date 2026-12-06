@@ -211,15 +211,14 @@ function globeEditor(scene, index) {
   updateCounts();
   return card;
 }
-function clipEditor(scene, index, clipIndices) {
-  const card = document.createElement("section");
-  card.className = "card"; card.dataset.scene = scene.id;
-  const title = document.createElement("h3"); title.textContent = `${index + 1}. ${scene.id}`;
+function sceneHead(titleText, index, indices) {
+  const title = document.createElement("h3"); title.textContent = `${index + 1}. ${titleText}`;
   const head = document.createElement("div"); head.className = "clip-head"; head.append(title);
+  if (!indices) return head;
   const actions = document.createElement("div"); head.append(actions);
-  const position = clipIndices.indexOf(index);
+  const position = indices.indexOf(index);
   for (const [direction, name] of [[-1, "↑ 위로 Move up"], [1, "↓ 아래로 Move down"]]) {
-    const other = clipIndices[position + direction];
+    const other = indices[position + direction];
     const button = document.createElement("button"); button.className = "alt"; button.textContent = name;
     button.disabled = other === undefined;
     button.onclick = () => {
@@ -228,6 +227,12 @@ function clipEditor(scene, index, clipIndices) {
     };
     actions.append(button);
   }
+  return head;
+}
+function clipEditor(scene, index, clipIndices) {
+  const card = document.createElement("section");
+  card.className = "card"; card.dataset.scene = scene.id;
+  const head = sceneHead(scene.id, index, clipIndices);
   const fields = document.createElement("div"); fields.className = "grid";
   fields.append(field(scene, "video", "원본 영상 경로 Source clip"), field(scene, "video_start", "원본 시작(초) Source start", "number"),
     field(scene, "duration", "재생 시간(초) Duration", "number"));
@@ -297,20 +302,41 @@ function draw() {
   mf.appendChild(row);
   $("#music").replaceChildren(mf, ...MUSIC.map(([k, l, ty]) => field(cfg.music, k, l, ty)));
   $("#video").replaceChildren(field(cfg.video, "accent", "강조색 Accent (#RRGGBB)"), field(cfg.video, "transition_sec", "전환(초) Transition", "number"));
+  const photoIndices = cfg.scenes.flatMap((s, i) => s.type === "photo" ? [i] : []);
   $("#scenes").replaceChildren(...cfg.scenes.flatMap((s, i) => {
     if (s.type === "globe" || s.type === "clip") return [];
     const c = document.createElement("div"); c.className = "card"; c.dataset.scene = s.id;
-    c.innerHTML = `<h3>${i + 1}. ${s.id}${s.type === "ending" ? " (엔딩)" : ""}</h3>`;
+    const photo = s.type === "photo";
+    const cardTitle = photo ? s.image.split(/[/\\]/).at(-1) : s.id + (s.type === "ending" ? " (엔딩)" : "");
+    c.append(sceneHead(cardTitle, i, photo ? photoIndices : null));
+    if (s.type === "title" && !photoIndices.length) {
+      const help = document.createElement("p");
+      help.textContent = "사진 추가 방법 / Import photos: ";
+      const link = document.createElement("a"); link.href = "/manual/ko"; link.textContent = "매뉴얼 §8";
+      const en = document.createElement("a"); en.href = "/manual/en"; en.textContent = "Manual §8";
+      help.append(link, " · ", en); c.append(help);
+    }
     const g = document.createElement("div"); g.className = "grid scene";
     g.append(field(s, "duration", "시간(초) Duration", "number"));
-    if (s.type !== "ending") {
+    if (s.type !== "ending" && s.type !== "title") {
       g.append(field(s, "caption_ko", "자막(한) Caption KO"), field(s, "caption_en", "자막(영) Caption EN"));
       const z = {z0: s.zoom?.[0] ?? 1, z1: s.zoom?.[1] ?? 1.1};
-      const zf = (k, l) => { const f = field(z, k, l, "number"); f.querySelector("input").addEventListener("input", () => s.zoom = [Number(z.z0), Number(z.z1)]); return f; };
+      const zf = (k, l) => {
+        const f = field(z, k, l, "number");
+        const input = f.querySelector("input");
+        input.step = "any";
+        input.addEventListener("input", () => s.zoom = [Number(z.z0), Number(z.z1)]);
+        return f;
+      };
       g.append(zf("z0", "확대 시작 Zoom start"), zf("z1", "확대 끝 Zoom end"), field(s, "pan", "좌우 이동 Pan (-1~1)", "number"));
-      const tf = field(s, "terminal", "터미널 줄 Terminal lines (한 줄에 하나, $로 시작하면 명령 / one per line, $ = command)", "lines");
-      tf.className = "wide"; tf.querySelector("textarea").rows = Math.max(3, (s.terminal || []).length + 1);
-      g.append(tf);
+      if (photo) {
+        s.contain ??= true;
+        g.append(field(s, "contain", "원본 전체 표시 Fit whole photo", "check"));
+      } else {
+        const tf = field(s, "terminal", "터미널 줄 Terminal lines (한 줄에 하나, $로 시작하면 명령 / one per line, $ = command)", "lines");
+        tf.className = "wide"; tf.querySelector("textarea").rows = Math.max(3, (s.terminal || []).length + 1);
+        g.append(tf);
+      }
     }
     const im = field(s, "image", "이미지 경로 Image"); im.className = "wide";
     const up = document.createElement("input"); up.type = "file"; up.accept = "image/png,image/jpeg,image/webp";
@@ -322,20 +348,22 @@ function draw() {
       if (!r.ok) return say(j.error);
       s.image = j.image; dirty = true; draw(); say("이미지 업로드됨 — 저장을 눌러 주세요");
     };
-    im.appendChild(up);
-    if (s.image) { const t = document.createElement("img"); t.className = "thumb"; t.src = "/files/" + s.image + "?" + Date.now(); t.onerror = () => t.remove(); im.appendChild(t); }
+    if (!photo) im.appendChild(up);
+    if (s.image) { const t = document.createElement("img"); t.className = "thumb"; t.src = "/files/" + s.image.split("/").map(encodeURIComponent).join("/") + "?" + Date.now(); t.onerror = () => t.remove(); im.appendChild(t); }
     g.append(im); c.append(g); return [c];
   }));
   total();
 }
 function say(t) { $("#msg").textContent = t; }
-function showMissingClips(error, paths) {
+function showMissingSources(error, paths, photos = false) {
   const warning = document.createElement("div");
   warning.className = "missing-clips";
   warning.setAttribute("role", "alert");
   const title = document.createElement("strong"); title.textContent = error;
   const help = document.createElement("p");
-  help.textContent = "아래 경로에 파일을 넣거나 원본 영상 경로를 수정한 뒤 다시 렌더하세요. / Add the files at the paths below or update the source clip paths, then render again.";
+  help.textContent = photos
+    ? "아래 경로에 사진을 넣거나 사진 경로를 수정한 뒤 다시 렌더하세요. / Add the photos at the paths below or update the photo paths, then render again."
+    : "아래 경로에 파일을 넣거나 원본 영상 경로를 수정한 뒤 다시 렌더하세요. / Add the files at the paths below or update the source clip paths, then render again.";
   const list = document.createElement("ul");
   for (const path of paths) {
     const item = document.createElement("li");
@@ -378,7 +406,8 @@ async function render(preview) {
   const r = await fetch("/api/render" + q(preview ? "&preview=1" : ""), {method: "POST"});
   const j = await r.json();
   if (!r.ok) {
-    if (j.missing_clips) return showMissingClips(j.error, j.missing_clips);
+    if (j.missing_clips) return showMissingSources(j.error, j.missing_clips);
+    if (j.missing_photos) return showMissingSources(j.error, j.missing_photos, true);
     return say(j.error);
   }
   $("#status").hidden = false; poll();
